@@ -8,14 +8,11 @@ permissions:
 concurrency: { group: checks, cancel-in-progress: true }
 env: { DOTNET_CLI_TELEMETRY_OPTOUT: "1", DOTNET_NOLOGO: "1" }
 jobs:
-  phone:
-    if: inputs.what == 'all' || inputs.what == 'phone'
-    strategy:
-      fail-fast: false
-      matrix: { part: [iphone, ipad] }
-    name: ${{ matrix.part }}
+  # One Mac for everything of Apple: three jobs waited for three Macs, and those that got none were given up after 15 minutes.
+  apple:
+    if: inputs.what != 'other'
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -27,43 +24,37 @@ jobs:
         run: |
           sudo sntp -sS time.apple.com || true
           sudo xcode-select -s /Applications/Xcode_26.6.app
-          ./quiet.sh "Tools" dotnet workload install ios --from-rollback-file ios-kit.json
           dotnet tool install -g Obfuscar.GlobalTool > /dev/null
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
-      - run: ./quiet.sh "Build for the simulator" ./build.sh ios-walk
-      - if: matrix.part == 'iphone'
-        run: ./quiet.sh "Walk" ./ios-walk.sh "iPhone 17" shots
-      - if: matrix.part == 'ipad'
-        run: ./quiet.sh "Walk" ./ios-walk.sh "iPad" shots
+      - name: Build for the Mac
+        if: inputs.what != 'phone'
+        run: ./quiet.sh "Build for the Mac" ./build.sh mac
+      - name: Look at the Mac program
+        if: inputs.what != 'phone' && !cancelled()
+        run: ./quiet.sh "Look" apple/mac-look.sh
+      - name: Tools for the phone
+        if: inputs.what != 'mac' && !cancelled()
+        run: |
+          find src -maxdepth 3 -type d \( -name bin -o -name obj \) -prune -exec rm -rf {} +
+          ./quiet.sh "Tools" dotnet workload install ios --from-rollback-file ios-kit.json
+      - name: Build for the simulator
+        id: sim
+        if: inputs.what != 'mac' && !cancelled()
+        run: ./quiet.sh "Build for the simulator" ./build.sh ios-walk
+      - name: Walk on the iPhone
+        if: inputs.what != 'mac' && !cancelled() && steps.sim.outcome == 'success'
+        run: ./quiet.sh "Walk" ./ios-walk.sh "iPhone 17" shots/iphone
+      - name: Walk on the iPad
+        if: inputs.what != 'mac' && !cancelled() && steps.sim.outcome == 'success'
+        run: ./quiet.sh "Walk" ./ios-walk.sh "iPad" shots/ipad
       - uses: actions/upload-artifact@v4        # pictures of the public demo only, never the program
         if: always()
-        with: { name: "pictures-${{ matrix.part }}", path: src/shots/*.png, retention-days: 3, if-no-files-found: ignore }
-      # On the same Mac: a job of its own waited for a free one and was given up.
-      - if: matrix.part == 'iphone' && !cancelled()
+        with: { name: pictures, path: "src/shots/**/*.png", retention-days: 3, if-no-files-found: ignore }
+      - name: Build for a real phone
+        if: inputs.what != 'mac' && !cancelled()
         run: |
           find src -maxdepth 3 -type d \( -name bin -o -name obj \) -prune -exec rm -rf {} +
           ./quiet.sh "Build for a real phone" ./build.sh ios
-  mac:
-    if: inputs.what == 'all' || inputs.what == 'mac'
-    runs-on: macos-26
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false }
-      - run: ./fetch.sh
-        env: { SRC_TOKEN: "${{ secrets.SRC_TOKEN }}" }
-      - uses: actions/setup-dotnet@v4
-        with: { dotnet-version: "10.0.4xx" }
-      - name: Tools
-        run: |
-          sudo xcode-select -s /Applications/Xcode_26.6.app
-          dotnet tool install -g Obfuscar.GlobalTool > /dev/null
-          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
-      - run: ./quiet.sh "Build for the Mac" ./build.sh mac
-      - run: ./quiet.sh "Look" apple/mac-look.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: pictures-mac, path: src/shots/*.png, retention-days: 3, if-no-files-found: ignore }
   other:
     if: inputs.what == 'all' || inputs.what == 'other'
     strategy:
