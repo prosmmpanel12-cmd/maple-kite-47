@@ -12,10 +12,10 @@ jobs:
     if: inputs.what == 'all' || inputs.what == 'phone'
     strategy:
       fail-fast: false
-      matrix: { part: [iphone, ipad, device] }
+      matrix: { part: [iphone, ipad] }
     name: ${{ matrix.part }}
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -30,17 +30,19 @@ jobs:
           ./quiet.sh "Tools" dotnet workload install ios --from-rollback-file ios-kit.json
           dotnet tool install -g Obfuscar.GlobalTool > /dev/null
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
-      - if: matrix.part == 'device'
-        run: ./quiet.sh "Build for a real phone" ./build.sh ios
-      - if: matrix.part != 'device'
-        run: ./quiet.sh "Build for the simulator" ./build.sh ios-walk
+      - run: ./quiet.sh "Build for the simulator" ./build.sh ios-walk
       - if: matrix.part == 'iphone'
         run: ./quiet.sh "Walk" ./ios-walk.sh "iPhone 17" shots
       - if: matrix.part == 'ipad'
         run: ./quiet.sh "Walk" ./ios-walk.sh "iPad" shots
       - uses: actions/upload-artifact@v4        # pictures of the public demo only, never the program
-        if: always() && matrix.part != 'device'
+        if: always()
         with: { name: "pictures-${{ matrix.part }}", path: src/shots/*.png, retention-days: 3, if-no-files-found: ignore }
+      # On the same Mac: a job of its own waited for a free one and was given up.
+      - if: matrix.part == 'iphone' && !cancelled()
+        run: |
+          find src -maxdepth 3 -type d \( -name bin -o -name obj \) -prune -exec rm -rf {} +
+          ./quiet.sh "Build for a real phone" ./build.sh ios
   mac:
     if: inputs.what == 'all' || inputs.what == 'mac'
     runs-on: macos-26
