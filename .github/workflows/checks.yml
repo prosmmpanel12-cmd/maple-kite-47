@@ -2,14 +2,14 @@ name: Checks
 on:
   workflow_dispatch:
     inputs:
-      what: { description: "What to check", type: choice, options: [all, phone, other], default: all }
+      what: { description: "What to check", type: choice, options: [all, phone, mac, other], default: all }
 permissions:
   contents: read
 concurrency: { group: checks, cancel-in-progress: true }
 env: { DOTNET_CLI_TELEMETRY_OPTOUT: "1", DOTNET_NOLOGO: "1" }
 jobs:
   phone:
-    if: inputs.what != 'other'
+    if: inputs.what == 'all' || inputs.what == 'phone'
     strategy:
       fail-fast: false
       matrix: { part: [iphone, ipad, device] }
@@ -41,8 +41,29 @@ jobs:
       - uses: actions/upload-artifact@v4        # pictures of the public demo only, never the program
         if: always() && matrix.part != 'device'
         with: { name: "pictures-${{ matrix.part }}", path: src/shots/*.png, retention-days: 3, if-no-files-found: ignore }
+  mac:
+    if: inputs.what == 'all' || inputs.what == 'mac'
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: ./fetch.sh
+        env: { SRC_TOKEN: "${{ secrets.SRC_TOKEN }}" }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.4xx" }
+      - name: Tools
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.6.app
+          dotnet tool install -g Obfuscar.GlobalTool > /dev/null
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+      - run: ./quiet.sh "Build for the Mac" ./build.sh mac
+      - run: ./quiet.sh "Look" apple/mac-look.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures-mac, path: src/shots/*.png, retention-days: 3, if-no-files-found: ignore }
   other:
-    if: inputs.what != 'phone'
+    if: inputs.what == 'all' || inputs.what == 'other'
     strategy:
       fail-fast: false
       matrix: { part: [test, windows, android] }
