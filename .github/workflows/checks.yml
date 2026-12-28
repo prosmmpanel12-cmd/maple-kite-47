@@ -6,7 +6,7 @@ on:
       host: { description: "Which Mac (Intel when no other is free)", type: choice, options: [macos-26, macos-26-intel], default: macos-26 }
 permissions:
   contents: read
-concurrency: { group: checks, cancel-in-progress: true }
+concurrency: { group: "checks-${{ inputs.what }}", cancel-in-progress: true }
 env: { DOTNET_CLI_TELEMETRY_OPTOUT: "1", DOTNET_NOLOGO: "1" }
 jobs:
   # One Mac for everything of Apple: three jobs waited for three Macs, and those that got none were given up after 15 minutes.
