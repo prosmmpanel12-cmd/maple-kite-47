@@ -79,3 +79,4 @@ jobs:
       - if: matrix.part == 'android'
         run: ./quiet.sh "Tools" dotnet workload install android
       - run: ./quiet.sh "${{ matrix.part }}" ./build.sh ${{ matrix.part }}
+        env: { CP_LIVE: direct }
