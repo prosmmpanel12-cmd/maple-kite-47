@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       what: { description: "What to check", type: choice, options: [all, phone, mac, other], default: all }
-      on: { description: "Which Mac (Intel when no other is free)", type: choice, options: [macos-26, macos-26-intel], default: macos-26 }
+      host: { description: "Which Mac (Intel when no other is free)", type: choice, options: [macos-26, macos-26-intel], default: macos-26 }
 permissions:
   contents: read
 concurrency: { group: checks, cancel-in-progress: true }
@@ -12,7 +12,7 @@ jobs:
   # One Mac for everything of Apple: three jobs waited for three Macs, and those that got none were given up after 15 minutes.
   apple:
     if: inputs.what != 'other'
-    runs-on: ${{ inputs.on }}
+    runs-on: ${{ inputs.host }}
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
