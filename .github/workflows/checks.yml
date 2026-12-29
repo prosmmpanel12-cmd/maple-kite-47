@@ -2,7 +2,7 @@ name: Checks
 on:
   workflow_dispatch:
     inputs:
-      what: { description: "What to check", type: choice, options: [all, phone, mac, other], default: all }
+      what: { description: "What to check", type: choice, options: [all, phone, mac, other, update], default: all }
       host: { description: "Which Mac (Intel when no other is free)", type: choice, options: [macos-26, macos-26-intel], default: macos-26 }
 permissions:
   contents: read
@@ -11,7 +11,7 @@ env: { DOTNET_CLI_TELEMETRY_OPTOUT: "1", DOTNET_NOLOGO: "1" }
 jobs:
   # One Mac for everything of Apple: three jobs waited for three Macs, and those that got none were given up after 15 minutes.
   apple:
-    if: inputs.what != 'other'
+    if: inputs.what != 'other' && inputs.what != 'update'
     runs-on: ${{ inputs.host }}
     timeout-minutes: 150
     steps:
@@ -80,3 +80,43 @@ jobs:
         run: ./quiet.sh "Tools" dotnet workload install android
       - run: ./quiet.sh "${{ matrix.part }}" ./build.sh ${{ matrix.part }}
         env: { CP_LIVE: direct }
+  # An installed program replaces itself with a newer one: on a real Windows and on Android phones.
+  update:
+    if: inputs.what == 'all' || inputs.what == 'update'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { on: windows, runs: windows-latest }
+          - { on: android, api: 30, runs: ubuntu-24.04 }
+          - { on: android, api: 34, runs: ubuntu-24.04 }
+          - { on: android, api: 36, runs: ubuntu-24.04 }
+    name: update ${{ matrix.on }} ${{ matrix.api }}
+    runs-on: ${{ matrix.runs }}
+    timeout-minutes: 40
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: ./fetch.sh
+        env: { SRC_TOKEN: "${{ secrets.SRC_TOKEN }}" }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.4xx" }
+      - name: Tools
+        run: |
+          dotnet tool install -g Obfuscar.GlobalTool > /dev/null
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+          if [ -n "${JAVA_HOME_21_X64:-}" ]; then echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"; fi
+      - if: matrix.on == 'windows'
+        run: ./quiet.sh "Update" checks/update.sh windows
+      - if: matrix.on == 'android'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          ./quiet.sh "Tools" dotnet workload install android
+      - if: matrix.on == 'android'
+        uses: reactivecircus/android-emulator-runner@v2
+        with: { api-level: "${{ matrix.api }}", arch: x86_64, target: google_apis, disable-animations: true, emulator-options: "-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim", script: './quiet.sh "Update" checks/update.sh android' }
+      - uses: actions/upload-artifact@v4        # screens of the test build, which knows no restaurant
+        if: failure()
+        with: { name: "update-${{ matrix.on }}-${{ matrix.api }}", path: "src/shots/*.png", retention-days: 3, if-no-files-found: ignore }
